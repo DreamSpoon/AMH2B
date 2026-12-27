@@ -195,6 +195,7 @@ def create_actions_from_frame_data(ob, frame_data, action_name_prepend, mark_ass
                     ref_location_scale[i] = current_dims[i] / ref_dims[i]
     num_actions_created = 0
     original_ob_action = ob.animation_data.action
+    original_ob_action_slot = getattr(ob.animation_data, "action_slot", None)
     for action_name, fcurve_data in action_frames_data.items():
         if not isinstance(action_name, str) or action_name == "" or not isinstance(fcurve_data, dict):
             continue
@@ -239,7 +240,17 @@ def create_actions_from_frame_data(ob, frame_data, action_name_prepend, mark_ass
                     if not thing_to_keyframe.keyframe_insert(data_path=prop_name, frame=LOAD_FRAME_NUM,
                                                              group=bone_name):
                         continue
-                fc = current_action.fcurves.find(data_path=data_path, index=index)
+                # Blender 4.4+ uses slotted Actions. The keyframe insertion
+                # above creates the channelbag for the object's assigned slot.
+                if hasattr(current_action, "fcurves"):
+                    fcurves = current_action.fcurves
+                else:
+                    from bpy_extras.anim_utils import action_get_channelbag_for_slot
+                    channelbag = action_get_channelbag_for_slot(current_action, ob.animation_data.action_slot)
+                    if channelbag is None:
+                        continue
+                    fcurves = channelbag.fcurves
+                fc = fcurves.find(data_path=data_path, index=index)
                 if fc is None:
                     continue
                 if hasattr(thing_prop_to_keyframe, "__len__"):
@@ -260,6 +271,8 @@ def create_actions_from_frame_data(ob, frame_data, action_name_prepend, mark_ass
             current_action.asset_mark()
         num_actions_created += 1
     ob.animation_data.action = original_ob_action
+    if original_ob_action is not None and hasattr(ob.animation_data, "action_slot"):
+        ob.animation_data.action_slot = original_ob_action_slot
     return num_actions_created
 
 def load_action_frames_from_text(ob, text_name, action_name_prepend, mark_asset):
